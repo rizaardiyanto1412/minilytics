@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { fakeD1 } from './d1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Site } from '../src/worker/env';
 import { chartLabels, resolveRange, tzOffset } from '../src/worker/lib/time';
@@ -9,23 +8,6 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 // 3 Dec 2026 10:00 in Jakarta (03:00 UTC): early in the site's day, late in UTC's previous day.
 const NOW = Date.UTC(2026, 11, 3, 3, 0);
-
-/** D1 on top of node:sqlite, with the real migrations. */
-function fakeD1() {
-  const sql = new DatabaseSync(':memory:');
-  for (const f of readdirSync('migrations').sort()) sql.exec(readFileSync(`migrations/${f}`, 'utf8'));
-  const prepare = (q: string) => {
-    let params: unknown[] = [];
-    const stmt = {
-      bind: (...p: unknown[]) => ((params = p), stmt),
-      all: async () => ({ results: sql.prepare(q).all(...(params as never[])) }),
-      run: async () => sql.prepare(q).run(...(params as never[])),
-    };
-    return stmt;
-  };
-  const db = { prepare, batch: (s: { all: () => Promise<unknown> }[]) => Promise.all(s.map((x) => x.all())) } as unknown as D1Database;
-  return { sql, db };
-}
 
 const site = { id: 's1', timezone: 'Asia/Jakarta', currency: 'USD', created_at: 0 } as Site;
 

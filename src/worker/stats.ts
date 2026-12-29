@@ -18,6 +18,7 @@ const SESSION_FILTERS = [
   'region',
   'city',
   'browser',
+  'language',
   'os',
   'device',
   'entry_page',
@@ -25,20 +26,34 @@ const SESSION_FILTERS = [
   'hostname',
 ] as const;
 
-export type Filters = Partial<Record<(typeof SESSION_FILTERS)[number] | 'page' | 'goal', string>>;
+export type Filters = Partial<Record<(typeof SESSION_FILTERS)[number] | 'page' | 'goal' | 'translation' | 'translated_page', string>>;
 
 export function parseFilters(raw: string | undefined): Filters {
   if (!raw) return {};
   try {
     const obj = JSON.parse(raw);
     const out: Filters = {};
-    for (const k of [...SESSION_FILTERS, 'page', 'goal'] as const) {
+    for (const k of [...SESSION_FILTERS, 'page', 'goal', 'translation', 'translated_page'] as const) {
       if (typeof obj[k] === 'string') out[k] = obj[k].slice(0, 500);
     }
     return out;
   } catch {
     return {};
   }
+}
+
+function translationMatch(f: Filters) {
+  let sql = '';
+  const params: string[] = [];
+  if (f.translation !== undefined && f.translation !== '*') {
+    sql += f.translation ? ' AND tr.name = ?' : ' AND tr.name IS NULL';
+    if (f.translation) params.push(f.translation);
+  }
+  if (f.translated_page) {
+    sql += ' AND tr.path = ?';
+    params.push(f.translated_page);
+  }
+  return { sql, params };
 }
 
 /** SQL + params restricting sessions `s` by the dashboard filters (not by time). */
@@ -57,6 +72,11 @@ function filterSql(f: Filters): { sql: string; params: unknown[] } {
   if (f.page) {
     parts.push(`EXISTS (SELECT 1 FROM events fe WHERE fe.site_id = s.site_id AND fe.session_id = s.id AND fe.type = 'pageview' AND fe.path = ?)`);
     params.push(f.page);
+  }
+  if (f.translation !== undefined || f.translated_page) {
+    const match = translationMatch(f);
+    parts.push(`EXISTS (SELECT 1 FROM events tr WHERE tr.site_id = s.site_id AND tr.session_id = s.id AND tr.type = 'translation'${match.sql})`);
+    params.push(...match.params);
   }
   if (f.goal) {
     parts.push(`EXISTS (SELECT 1 FROM events fe WHERE fe.site_id = s.site_id AND fe.session_id = s.id AND fe.type = 'goal' AND fe.name = ?)`);
@@ -213,6 +233,7 @@ const SESSION_DIMS: Record<string, string> = {
   region: 's.region',
   city: 's.city',
   browser: 's.browser',
+  language: 's.language',
   os: 's.os',
   device: 's.device',
   entry_page: 's.entry_page',
@@ -230,6 +251,14 @@ export interface BreakdownRow {
   icon?: string | null;
   extra?: string | null;
 }
+
+const EVENT_DIMS: Record<string, { type: string; label: string }> = {
+  page: { type: 'pageview', label: 'tr.path' },
+  exit_link: { type: 'outbound', label: 'tr.name' },
+  goal: { type: 'goal', label: 'tr.name' },
+  translation: { type: 'translation', label: 'tr.name' },
+  translated_page: { type: 'translation', label: 'tr.path' },
+};
 
 export async function breakdown(ctx: Ctx, dim: string, limit = 100): Promise<BreakdownRow[]> {
   const { db } = ctx;
@@ -266,48 +295,29 @@ export async function breakdown(ctx: Ctx, dim: string, limit = 100): Promise<Bre
     return merge(v.results as any[], r.results as any[]);
   }
 
-  if (dim === 'page') {
-    const f = filterSql(ctx.filters);
-    const join = hasFilters(ctx.filters) ? 'JOIN sessions s ON s.site_id = e.site_id AND s.id = e.session_id' : '';
-    const params = [ctx.site.id, ctx.range.from, ctx.range.to, ...f.params];
-    const base = `FROM events e ${join} WHERE e.site_id = ? AND e.type = 'pageview' AND e.ts >= ? AND e.ts < ?${f.sql}`;
+  const event = EVENT_DIMS[dim];
+  if (event) {
+    const { type, label } = event;
+    // For the translation reports both criteria must match the same event, even
+    // when one session contains several languages or pages.
+    const { translation, translated_page, ...other } = ctx.filters;
+    const filters = type === 'translation' ? other : ctx.filters;
+    const match = type === 'translation' ? translationMatch({ translation, translated_page }) : { sql: '', params: [] };
+    const f = filterSql(filters);
+    const join = hasFilters(filters) ? 'JOIN sessions s ON s.site_id = tr.site_id AND s.id = tr.session_id' : '';
+    const params = [ctx.site.id, type, ctx.range.from, ctx.range.to, ...f.params, ...match.params];
+    const base = `FROM events tr ${join} WHERE tr.site_id = ? AND tr.type = ? AND tr.ts >= ? AND tr.ts < ?${f.sql}${match.sql}`;
     const [v, r] = await db.batch([
       db
         .prepare(
-          `SELECT e.path AS label, COUNT(DISTINCT e.visitor_id) AS visitors, COUNT(*) AS pageviews ${base}
-           GROUP BY label ORDER BY visitors DESC LIMIT ${lim}`,
-        )
-        .bind(...params),
-      // Revenue from customers who viewed the page during the period.
-      db
-        .prepare(
-          `SELECT pv.label, SUM(p.amount) AS revenue, COUNT(DISTINCT p.visitor_id) AS customers
-           FROM (SELECT DISTINCT e.path AS label, e.visitor_id ${base}) pv
-           JOIN payments p ON p.site_id = ? AND p.visitor_id = pv.visitor_id AND p.ts >= ? AND p.ts < ?
-           GROUP BY pv.label`,
-        )
-        .bind(...params, ctx.site.id, ctx.range.from, ctx.range.to),
-    ]);
-    return merge(v.results as any[], r.results as any[]);
-  }
-
-  if (dim === 'exit_link' || dim === 'goal') {
-    const type = dim === 'goal' ? 'goal' : 'outbound';
-    const f = filterSql(ctx.filters);
-    const join = hasFilters(ctx.filters) ? 'JOIN sessions s ON s.site_id = e.site_id AND s.id = e.session_id' : '';
-    const params = [ctx.site.id, type, ctx.range.from, ctx.range.to, ...f.params];
-    const base = `FROM events e ${join} WHERE e.site_id = ? AND e.type = ? AND e.ts >= ? AND e.ts < ?${f.sql}`;
-    const [v, r] = await db.batch([
-      db
-        .prepare(
-          `SELECT e.name AS label, COUNT(DISTINCT e.visitor_id) AS visitors, COUNT(*) AS pageviews ${base}
+          `SELECT ${label} AS label, COUNT(DISTINCT tr.visitor_id) AS visitors, COUNT(*) AS pageviews ${base}
            GROUP BY label ORDER BY visitors DESC LIMIT ${lim}`,
         )
         .bind(...params),
       db
         .prepare(
           `SELECT g.label, SUM(p.amount) AS revenue, COUNT(DISTINCT p.visitor_id) AS customers
-           FROM (SELECT DISTINCT e.name AS label, e.visitor_id ${base}) g
+           FROM (SELECT DISTINCT ${label} AS label, tr.visitor_id ${base}) g
            JOIN payments p ON p.site_id = ? AND p.visitor_id = g.visitor_id AND p.ts >= ? AND p.ts < ?
            GROUP BY g.label`,
         )

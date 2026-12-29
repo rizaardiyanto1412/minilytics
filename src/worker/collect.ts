@@ -6,7 +6,7 @@ import { isOwnerVisit } from './owner';
 import { isBot, parseUA } from './lib/ua';
 import { creditedSessionSql, dodoProductOfLink, learnDodoProducts } from './payments';
 
-const TYPES = new Set(['pageview', 'goal', 'outbound', 'ping', 'identify']);
+const TYPES = new Set(['pageview', 'goal', 'outbound', 'ping', 'identify', 'translation']);
 const MAX_PING_MS = 10 * 60_000;
 
 interface Payload {
@@ -16,6 +16,8 @@ interface Payload {
   r?: string;
   vid: string;
   sid: string;
+  language?: string;
+  target_language?: string;
   sw?: number;
   n?: string;
   p?: Record<string, unknown>;
@@ -24,6 +26,15 @@ interface Payload {
 
 const clip = (s: unknown, n = 255): string | null =>
   typeof s === 'string' && s.trim() ? s.trim().slice(0, n) : null;
+
+function languageTag(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 35 || !/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(value)) return null;
+  try {
+    return Intl.getCanonicalLocales(value)[0] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const isId = (s: unknown): s is string => typeof s === 'string' && /^[\w-]{8,64}$/.test(s);
 
@@ -175,12 +186,14 @@ export async function ingest(
     if (existing) {
       stmts.push(
         db
-          .prepare('UPDATE sessions SET pageviews = pageviews + 1, exit_page = ?, last_seen_at = ? WHERE site_id = ? AND id = ?')
-          .bind(path, now, site.id, sid),
+          .prepare('UPDATE sessions SET pageviews = pageviews + 1, exit_page = ?, last_seen_at = ?, language = COALESCE(language, ?) WHERE site_id = ? AND id = ?')
+          .bind(path, now, languageTag(body.language), site.id, sid),
       );
     }
     stmts.push(insertEvent(db, site.id, sid, vid, now, 'pageview', null, path, null));
     stmts.push(...claimPayment(db, site.id, vid, url, now));
+  } else if (t === 'translation') {
+    stmts.push(insertEvent(db, site.id, sid, vid, now, t, languageTag(body.target_language), path, null));
   } else if (t === 'goal') {
     const name = clip(body.n, 64);
     if (!name) return;
@@ -302,8 +315,8 @@ function newSession(
       .prepare(
         `INSERT OR IGNORE INTO sessions (site_id, id, visitor_id, started_at, last_seen_at, pageviews, hostname, entry_page, exit_page,
           referrer, referrer_domain, source, channel, utm_source, utm_medium, utm_campaign, utm_term, utm_content, ref,
-          country, region, city, browser, os, device, lat, lon)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          country, region, city, browser, os, device, lat, lon, language)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         site.id,
@@ -332,6 +345,7 @@ function newSession(
         device,
         geo.lat,
         geo.lon,
+        languageTag(body.language),
       ),
     // Separate statement so concurrent first events (pageview + goal racing) never double count.
     ...(pageviews

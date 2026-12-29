@@ -25,6 +25,9 @@ const FILTER_LABELS: Record<string, { label: string; dim: string }> = {
   country: { label: 'Country', dim: 'country' },
   region: { label: 'Region', dim: 'region' },
   city: { label: 'City', dim: 'city' },
+  language: { label: 'Browser language', dim: 'language' },
+  translation: { label: 'Translated to', dim: 'translation' },
+  translated_page: { label: 'Translated page', dim: 'translated_page' },
   browser: { label: 'Browser', dim: 'browser' },
   os: { label: 'OS', dim: 'os' },
   device: { label: 'Device', dim: 'device' },
@@ -138,6 +141,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
               { label: 'Country', dim: 'country', filter: 'country' },
               { label: 'Region', dim: 'region', filter: 'region' },
               { label: 'City', dim: 'city', filter: 'city' },
+              { label: 'Translated to', dim: 'translation', filter: 'translation' },
             ]}
           />
           <Panel
@@ -146,6 +150,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
               { label: 'Entry page', dim: 'entry_page', filter: 'entry_page' },
               { label: 'Exit link', dim: 'exit_link' },
               { label: 'Hostname', dim: 'hostname', filter: 'hostname' },
+              { label: 'Translated pages', dim: 'translated_page', filter: 'translated_page' },
             ]}
           />
           <Panel
@@ -153,6 +158,7 @@ export function Dashboard({ siteId, fallback, header }: { siteId: string; fallba
               { label: 'Browser', dim: 'browser', filter: 'browser' },
               { label: 'OS', dim: 'os', filter: 'os' },
               { label: 'Device', dim: 'device', filter: 'device' },
+              { label: 'Language', dim: 'language', filter: 'language' },
             ]}
           />
         </div>

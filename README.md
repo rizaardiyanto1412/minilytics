@@ -57,7 +57,8 @@ Cloudflare's free plan.
 - A chart of visitors (line) and revenue (bars), hourly, daily, weekly or monthly
 - Date ranges: today, yesterday, last 24h, last 2 days, 7/30/90 days, 12 months, all time and custom, with ‹ › to step back and forward
 - **Where visitors come from**: channel, referrer (X, Google, ChatGPT, Reddit…), campaign (`utm_campaign`), keyword (`utm_term`), `?ref=` tags
-- **Where they are and what they use**: country, region, city, browser, OS, device
+- **Where they are and what they use**: country, region, city, browser, primary browser language, OS, device
+- **Page translations** appear under Translated to and Translated pages. Filter by target, page or all translated sessions to compare goal rates. The tracker checks the HTML root for `translated-ltr` and `translated-rtl` once per pageview and on attribute changes. It only reports a target if the language changed. Tools without these markers go undetected. No page text or extension list is collected.
 - **What they did**: pages, entry pages, exit links (outbound clicks), button clicks and custom goals, funnels
 - **Who paid**: a Journey list of every customer with their source, amount, time to convert, and a full visitor timeline (visit → pages → clicks → payment)
 - **Live globe** (press `M`): every visitor on your site right now, on a 3D globe or 2D map, with a live feed of page views, goals and payments, optional sounds, light/dark map and fullscreen. Map tiles from [OpenFreeMap](https://openfreemap.org), free with no API key

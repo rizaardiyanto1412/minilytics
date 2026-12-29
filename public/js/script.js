@@ -110,6 +110,36 @@
     if (d.visibilityState === 'visible' && pings < 30) { pings++; flushTime(false); }
   }, 60000);
 
+  // Translation tools can mark the root without changing its language. A lang
+  // change alone can just be the site's own language switcher.
+  var root = d.documentElement, sourceLang = root.lang;
+  var translationTimer, translationSent = false;
+  function translated() {
+    return root.classList.contains('translated-ltr') || root.classList.contains('translated-rtl');
+  }
+  function checkTranslation() {
+    clearTimeout(translationTimer);
+    if (translated() ? translationSent : root.lang === sourceLang) return;
+    // The tool may write class and lang separately. Count at most once per view.
+    translationTimer = setTimeout(function () {
+      if (!translated()) {
+        sourceLang = root.lang;
+        return;
+      }
+      if (loc.pathname + loc.search !== lastPage) return;
+      translationSent = true;
+      var lang = root.lang;
+      var changed = lang.toLowerCase() !== sourceLang.toLowerCase();
+      send('translation', {
+        language: nav.language,
+        target_language: changed && /^[a-z]{2,3}(-[a-z0-9]{1,8})*$/i.test(lang) ? lang : undefined
+      });
+    }, 150);
+  }
+  if (w.MutationObserver) {
+    new MutationObserver(checkTranslation).observe(root, { attributes: true, attributeFilter: ['class', 'lang'] });
+  }
+
   // ---- pageviews (including single-page-app navigation)
   var lastPage = null, firstView = true;
   function pageview() {
@@ -118,7 +148,9 @@
     if (lastPage !== null) flushTime(false);
     lastPage = page;
     pings = 0;
-    send('pageview', { r: firstView ? d.referrer : '' });
+    send('pageview', { r: firstView ? d.referrer : '', language: nav.language });
+    translationSent = false;
+    checkTranslation();
     firstView = false;
   }
   var hist = w.history;

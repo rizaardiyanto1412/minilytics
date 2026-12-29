@@ -1,6 +1,6 @@
 import { displayName } from '../../shared/names';
 import { useDash } from '../lib/context';
-import { countryName, fmtAgo, fmtDateTime, fmtDuration } from '../lib/format';
+import { countryName, languageName, fmtAgo, fmtDateTime, fmtDuration } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { Avatar, BrowserIcon, DeviceIcon, Flag, OSIcon, SourceIcon } from './Icons';
 import { Modal } from './Modal';
@@ -96,6 +96,9 @@ export function VisitorModal({ visitorId, onClose }: { visitorId: string | null;
                           <span className="font-medium text-violet-700">
                             🎯 {e.name} <span className="font-normal text-stone-400">on {e.path}</span>
                           </span>
+                        )}
+                        {e.type === 'translation' && (
+                          <span className="text-stone-600">Translated {e.path} · {e.name ? languageName(e.name) : 'Unknown language'}</span>
                         )}
                         {e.type === 'outbound' && <span className="text-stone-600">↗ Left to {e.name?.replace(/^https?:\/\//, '')}</span>}
                       </li>

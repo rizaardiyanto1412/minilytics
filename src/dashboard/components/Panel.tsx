@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { usePref } from '../lib/prefs';
 import { qs, type BreakdownRow } from '../lib/api';
 import { useDash } from '../lib/context';
-import { countryName, fmtNumber, fmtPct } from '../lib/format';
+import { countryName, languageName, fmtNumber, fmtPct } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { BrowserIcon, ChannelIcon, DeviceIcon, Favicon, Flag, OSIcon, SourceIcon } from './Icons';
 import { Modal } from './Modal';
@@ -48,6 +48,9 @@ export function renderLabel(dim: string, row: Pick<BreakdownRow, 'label' | 'extr
           {text(l ?? 'Unknown')}
         </>
       );
+    case 'language':
+    case 'translation':
+      return text(l === '*' ? 'Any target' : languageName(l));
     case 'browser':
       return (
         <>
@@ -154,7 +157,10 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
     addFilter(tab.filter, r.label ?? '');
   };
 
-  const filtered = (data ?? []).filter((r) => !search || (r.label ?? '').toLowerCase().includes(search.toLowerCase()));
+  const filtered = (data ?? []).filter((r) => {
+    const name = active === 'language' || active === 'translation' ? languageName(r.label) : '';
+    return !search || `${name} ${r.label ?? ''}`.toLowerCase().includes(search.toLowerCase());
+  });
 
   return (
     <div className="card flex min-h-[560px] flex-col p-3">
@@ -175,6 +181,15 @@ export function Panel({ tabs }: { tabs: TabDef[] }) {
         </button>
       </div>
       <div className={`flex-1 ${loading && !data ? 'animate-pulse' : ''}`}>
+        {active === 'language' && <p className="px-2 pb-2 text-xs text-stone-500">Primary browser language. Earlier visits may show as unknown.</p>}
+        {(active === 'translation' || active === 'translated_page') && (
+          <p className="px-2 pb-2 text-xs text-stone-500">Detected from page markers. Some translation tools leave no marker or target language.</p>
+        )}
+        {active === 'translation' && !!data?.length && q.filters.translation !== '*' && (
+          <button className="px-2 py-2 text-sm font-medium underline" onClick={() => addFilter('translation', '*')}>
+            Filter to all translated sessions
+          </button>
+        )}
         {error && <p className="p-3 text-sm text-red-600">{error}</p>}
         {data && data.length === 0 && <p className="p-6 text-center text-sm text-stone-400">No data for this period</p>}
         {data && <Bars rows={data} dim={active} tab={tab} sort={sort} limit={10} onPick={pick} />}

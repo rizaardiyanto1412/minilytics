@@ -100,3 +100,14 @@ export function countryName(cc: string | null | undefined): string {
 export function shortId(id: string) {
   return id.replace(/-/g, '').slice(0, 6);
 }
+
+const languageNames = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'language' }) : null;
+
+export function languageName(tag: string | null): string {
+  if (!tag) return 'Unknown';
+  try {
+    return languageNames?.of(tag) ?? tag;
+  } catch {
+    return tag;
+  }
+}
